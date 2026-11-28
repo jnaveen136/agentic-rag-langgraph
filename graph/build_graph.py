@@ -1,12 +1,13 @@
 """Assemble the adaptive RAG graph.
 
-Flow:
     START -> translate_query -> retrieve -> grade_documents
-        grade_documents --(few relevant)--> web_search -> generate
-        grade_documents --(enough)-------> generate
-    generate --(grounded & answers)--------> END
-    generate --(not grounded)-------------> generate   (bounded by MAX_RETRIES)
-    generate --(off-topic)---------------> web_search -> generate
+    grade_documents --(fewer than MIN_RELEVANT_DOCS relevant)--> web_search -> generate
+    grade_documents --(enough relevant)------------------------> generate
+    generate --(regeneration budget used up)--> END
+    generate --> check_answer
+    check_answer --useful----------------------> END
+    check_answer --not grounded (hallucination)--> generate        (bounded by MAX_RETRIES)
+    check_answer --doesn't answer---------------> web_search -> generate  (only once)
 """
 from langgraph.graph import END, START, StateGraph
 
@@ -22,26 +23,21 @@ def build():
     g.add_node("grade_documents", nodes.grade_documents)
     g.add_node("web_search", nodes.do_web_search)
     g.add_node("generate", nodes.generate)
+    g.add_node("check_answer", nodes.check_answer)
 
     g.add_edge(START, "translate_query")
     g.add_edge("translate_query", "retrieve")
     g.add_edge("retrieve", "grade_documents")
-
-    g.add_conditional_edges(
-        "grade_documents",
-        nodes.decide_to_generate,
-        {"web_search": "web_search", "generate": "generate"},
-    )
+    g.add_conditional_edges("grade_documents", nodes.decide_to_generate,
+                            {"web_search": "web_search", "generate": "generate"})
     g.add_edge("web_search", "generate")
-
-    g.add_conditional_edges(
-        "generate",
-        nodes.grade_generation,
-        {
-            "useful": END,
-            "not_useful": "web_search",
-            "not_supported": "generate",
-        },
-    )
-
+    g.add_conditional_edges("generate", nodes.route_after_generate, {"check": "check_answer", "end": END})
+    g.add_conditional_edges("check_answer", nodes.route_after_check,
+                            {"end": END, "generate": "generate", "web_search": "web_search"})
     return g.compile()
+
+
+def initial_state(question: str, metadata_filter: dict | None = None) -> dict:
+    return {"question": question, "original_question": question, "documents": [],
+            "generation": "", "web_search": "No", "web_searched": False, "generations": 0,
+            "verdict": "", "metadata_filter": metadata_filter, "trace": []}
