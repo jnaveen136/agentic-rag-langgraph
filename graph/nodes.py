@@ -42,13 +42,12 @@ def parse_yes_no(text: str):
     return None if m is None else m.group(1) == "yes"
 
 
-def _grade(query, docs, keep_at_least=0):
+def _grade(query, docs):
+    """Cross-encoder score every doc against the query; keep those at/above the threshold."""
     scored = score_documents(query, docs)
     for d, s in scored:
         d.metadata["relevance"] = round(s, 3)
     kept = [d for d, s in scored if s >= RELEVANCE_THRESHOLD]
-    if len(kept) < keep_at_least:
-        kept = [d for d, _ in scored[:keep_at_least]]
     return kept, scored
 
 
@@ -96,10 +95,13 @@ def do_web_search(state):
         results = web_search(state["question"])
     except Exception as e:                      # network / rate limit: degrade, don't crash
         return {"web_searched": True, "_info": f"web search failed ({type(e).__name__}); using local docs only"}
-    # Web results are graded with the same cross-encoder as local chunks.
-    kept, _ = _grade(state["original_question"], results, keep_at_least=1 if results else 0)
+    # Web results pass the SAME cross-encoder threshold as local chunks. (An earlier
+    # version always kept the best web hit even when it scored below the threshold,
+    # which let irrelevant snippets into the prompt and bypassed the no-context refusal.)
+    kept, scored = _grade(state["original_question"], results)
+    scores = [round(s, 2) for _, s in scored]
     return {"documents": state["documents"] + kept, "web_searched": True,
-            "_info": f"{len(results)} results, kept {len(kept)} after grading"}
+            "_info": f"{len(results)} results, scores {scores} -> kept {len(kept)}"}
 
 
 NO_CONTEXT_ANSWER = ("I couldn't find information about this in the knowledge base or the web "

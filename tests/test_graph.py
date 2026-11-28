@@ -35,12 +35,12 @@ class FakeVS:
 
 @pytest.fixture
 def wire(monkeypatch):
-    def _wire(n_docs=3, relevant=3, llm=None, web_fails=False):
+    def _wire(n_docs=3, relevant=3, llm=None, web_fails=False, web_score=3.0):
         monkeypatch.setattr(nodes, "get_llm", lambda *a, **k: llm or make_llm())
         monkeypatch.setattr(nodes, "get_vectorstore", lambda: FakeVS(n_docs))
-        # first `relevant` docs score 5.0, the rest -5.0 (threshold 0.0); web docs score 3.0
+        # first `relevant` docs score 5.0, the rest -5.0 (threshold 0.0); web docs score web_score
         monkeypatch.setattr(nodes, "score_documents", lambda q, docs: [
-            (d, 3.0 if d.metadata.get("category") == "web" else (5.0 if i < relevant else -5.0))
+            (d, web_score if d.metadata.get("category") == "web" else (5.0 if i < relevant else -5.0))
             for i, d in enumerate(docs)])
 
         def web(q):
@@ -78,6 +78,13 @@ def test_hallucination_triggers_one_regeneration_then_stops(wire):
 def test_unhelpful_answer_searches_web_once(wire):
     r = wire(llm=make_llm(useful=("no",))).invoke(initial_state("q"))
     assert path(r).count("web_search") == 1
+
+
+def test_irrelevant_web_results_are_dropped_and_guardrail_refuses(wire):
+    # no relevant local docs, and the web result scores BELOW the threshold
+    r = wire(n_docs=3, relevant=0, web_score=-4.0).invoke(initial_state("q"))
+    assert r["web_searched"] and r["documents"] == []
+    assert r["generation"] == nodes.NO_CONTEXT_ANSWER and r["verdict"] == "no_context"
 
 
 def test_web_failure_degrades_gracefully_and_refuses(wire):
