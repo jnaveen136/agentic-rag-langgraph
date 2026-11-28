@@ -9,12 +9,18 @@ from graph.build_graph import build, initial_state
 from ingest import chunk_id
 
 
-def make_llm(grounded=("yes",), useful=("yes",)):
-    """A fake chat model that answers each prompt type with a scripted reply."""
+def make_llm(grounded=("yes",), useful=("yes",), prompts=None):
+    """A fake chat model that answers each prompt type with a scripted reply.
+    Each scripted list is consumed in order; its last reply then repeats.
+    If `prompts` is a list, every prompt text is appended to it (to inspect them)."""
     replies = {"grounded": list(grounded), "useful": list(useful)}
 
     def respond(prompt_value):
         text = prompt_value.to_string()
+        if prompts is not None:
+            prompts.append(text)
+        if "Rejected previous answer" in text:
+            return "corrected answer"
         if "rewrite user questions" in text:
             return "rewritten query"
         if "fully grounded" in text:
@@ -68,16 +74,28 @@ def test_no_relevant_docs_triggers_web_search(wire):
     assert any(d.metadata.get("category") == "web" for d in r["documents"])
 
 
-def test_hallucination_triggers_one_regeneration_then_stops(wire):
+def test_hallucination_retry_uses_judge_feedback_and_is_rechecked(wire):
+    prompts = []
+    r = wire(llm=make_llm(grounded=("no", "yes"), prompts=prompts)).invoke(initial_state("q"))
+    assert path(r) == ["translate_query", "retrieve", "grade_documents",
+                       "generate", "check_answer", "generate", "check_answer"]
+    # the retry is NOT the same prompt again: it carries the rejected answer + feedback
+    retry = [p for p in prompts if "Rejected previous answer" in p]
+    assert len(retry) == 1 and "generated answer" in retry[0]
+    assert r["generation"] == "corrected answer" and r["verdict"] == "useful"
+
+
+def test_persistent_hallucination_stops_with_an_honest_verdict(wire):
     r = wire(llm=make_llm(grounded=("no",))).invoke(initial_state("q"))
-    # check fails -> regenerate once (MAX_RETRIES=1) -> budget used -> END (no infinite loop)
-    assert path(r).count("generate") == 2
-    assert path(r).count("check_answer") == 1
+    # check fails -> regenerate once (MAX_RETRIES=1) -> that answer is checked too -> END
+    assert path(r).count("generate") == 2 and path(r).count("check_answer") == 2
+    assert r["verdict"] == "not_supported"     # describes the FINAL answer, not a stale one
 
 
-def test_unhelpful_answer_searches_web_once(wire):
-    r = wire(llm=make_llm(useful=("no",))).invoke(initial_state("q"))
-    assert path(r).count("web_search") == 1
+def test_unhelpful_answer_searches_web_once_and_checks_the_new_answer(wire):
+    r = wire(llm=make_llm(useful=("no", "yes"))).invoke(initial_state("q"))
+    assert path(r)[-4:] == ["check_answer", "web_search", "generate", "check_answer"]
+    assert path(r).count("web_search") == 1 and r["verdict"] == "useful"
 
 
 def test_irrelevant_web_results_are_dropped_and_guardrail_refuses(wire):

@@ -29,7 +29,8 @@ def main():
             print(f"  - {src} [{d.metadata.get('category', '?')}] score={d.metadata.get('relevance', '-')}")
     path = " -> ".join(t["node"] for t in result["trace"])
     total = sum(t["ms"] for t in result["trace"])
-    print(f"\nPATH  {path}\nTOTAL {total} ms")
+    print(f"\nVERDICT {result.get('verdict') or '-'}   (judge's verdict on THIS final answer)")
+    print(f"PATH  {path}\nTOTAL {total} ms")
 
 
 if __name__ == "__main__":

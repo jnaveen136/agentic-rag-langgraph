@@ -12,7 +12,8 @@ from langchain_core.output_parsers import StrOutputParser
 from config import MAX_RETRIES, MIN_RELEVANT_DOCS, RELEVANCE_THRESHOLD, TOP_K
 from grader import score_documents
 from llm import get_llm
-from prompts import ANSWER_PROMPT, GENERATION_PROMPT, HALLUCINATION_PROMPT, QUERY_REWRITE_PROMPT
+from prompts import (ANSWER_PROMPT, GENERATION_PROMPT, HALLUCINATION_PROMPT, QUERY_REWRITE_PROMPT,
+                     RETRY_GENERATION_PROMPT)
 from vectorstore import get_vectorstore
 from websearch import web_search
 
@@ -115,10 +116,19 @@ def generate(state):
         # Guardrail: nothing to ground an answer in -> refuse instead of letting the LLM guess.
         return {"generation": NO_CONTEXT_ANSWER, "generations": n, "verdict": "no_context",
                 "_info": "no relevant context -> refusal (no LLM call)"}
-    chain = GENERATION_PROMPT | get_llm() | StrOutputParser()
     context = "\n\n".join(f"[{d.metadata.get('source', '?')}]\n{d.page_content}" for d in state["documents"])
-    gen = chain.invoke({"context": context or "(no context found)", "question": state["original_question"]})
-    return {"generation": gen, "generations": n, "_info": f"attempt {n}, {len(state['documents'])} docs in context"}
+    inputs = {"context": context, "question": state["original_question"]}
+    if state.get("verdict") == "not_supported":
+        # Self-correction: the judge rejected the last answer as ungrounded. At temperature 0
+        # the same prompt would give the same answer, so pass the feedback and the rejected answer.
+        prompt, mode = RETRY_GENERATION_PROMPT, "retry with judge feedback"
+        inputs["previous"] = state["generation"]
+    else:
+        prompt, mode = GENERATION_PROMPT, "fresh"
+    gen = (prompt | get_llm() | StrOutputParser()).invoke(inputs)
+    # verdict is reset: it must always describe the CURRENT answer, never a previous one.
+    return {"generation": gen, "generations": n, "verdict": "",
+            "_info": f"attempt {n} ({mode}), {len(state['documents'])} docs in context"}
 
 
 @traced("check_answer")
@@ -144,14 +154,20 @@ def decide_to_generate(state):
 
 
 def route_after_generate(state):
-    """Skip the LLM checks for a refusal, or once the regeneration budget is used up."""
-    if not state["documents"] or state.get("generations", 0) > MAX_RETRIES:
-        return "end"
-    return "check"
+    """A refusal needs no LLM check; every real answer, including the last one, is checked."""
+    return "end" if not state["documents"] else "check"
 
 
 def route_after_check(state):
+    """Decide what to do with a checked answer. The final verdict always belongs to the final answer.
+
+    MAX_RETRIES = how many EXTRA answers may be generated after the first one.
+    """
     verdict = state["verdict"]
+    if verdict == "useful":
+        return "end"
+    if state.get("generations", 0) > MAX_RETRIES:
+        return "end"                   # budget used: stop, verdict honestly says why it failed
     if verdict == "not_useful" and state.get("web_searched"):
-        return "end"                   # already searched the web once: stop, don't loop
-    return {"useful": "end", "not_supported": "generate", "not_useful": "web_search"}[verdict]
+        return "end"                   # already searched the web once: don't loop
+    return {"not_supported": "generate", "not_useful": "web_search"}[verdict]

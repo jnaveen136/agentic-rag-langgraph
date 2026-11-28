@@ -3,11 +3,12 @@
     START -> translate_query -> retrieve -> grade_documents
     grade_documents --(fewer than MIN_RELEVANT_DOCS relevant)--> web_search -> generate
     grade_documents --(enough relevant)------------------------> generate
-    generate --(regeneration budget used up)--> END
-    generate --> check_answer
-    check_answer --useful----------------------> END
-    check_answer --not grounded (hallucination)--> generate        (bounded by MAX_RETRIES)
-    check_answer --doesn't answer---------------> web_search -> generate  (only once)
+    generate --(no context: refusal, no LLM)--> END
+    generate --> check_answer                     (every answer is checked, including the last)
+    check_answer --useful------------------------> END
+    check_answer --retry budget used-------------> END   (verdict says why it failed)
+    check_answer --not grounded (hallucination)--> generate   (retry WITH the judge's feedback)
+    check_answer --doesn't answer----------------> web_search -> generate  (only once)
 """
 from langgraph.graph import END, START, StateGraph
 

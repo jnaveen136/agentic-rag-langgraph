@@ -25,7 +25,29 @@ GENERATION_PROMPT = ChatPromptTemplate.from_messages(
     ]
 )
 
-HALLUCINATION_PROMPT = ChatPromptTemplate.from_messages(
+# Used when the judge said the previous answer was NOT grounded. Re-running the
+# plain prompt at temperature 0 would just reproduce the same answer, so the
+# retry tells the model what was wrong and shows it the rejected answer.
+RETRY_GENERATION_PROMPT = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            "You are a precise RAG assistant. Your previous answer was rejected "
+            "because it contained claims that are not supported by the context. "
+            "Write a corrected answer using ONLY facts stated in the context; "
+            "remove anything you cannot point to in it. If the context is "
+            "insufficient, say so plainly. Cite sources inline when useful.",
+        ),
+        (
+            "human",
+            "Context:\n{context}\n\nQuestion: {question}\n\n"
+            "Rejected previous answer (not supported by the context):\n{previous}\n\n"
+            "Corrected answer:",
+        ),
+    ]
+)
+
+HALLUCINATION_PROMPT =ChatPromptTemplate.from_messages(
     [
         (
             "system",
