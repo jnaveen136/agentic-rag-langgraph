@@ -1,12 +1,12 @@
 """Ask the agentic RAG pipeline a question.
 
 Usage:
-    python main.py "How does the walk controller initialize trunk height?"
+    python main.py "How is trunk height initialized in the walk controller?"
     python main.py "..." --category robotics      # metadata-filtered retrieval
 """
 import argparse
 
-from graph.build_graph import build
+from graph.build_graph import build, initial_state
 
 
 def main():
@@ -15,33 +15,21 @@ def main():
     ap.add_argument("--category", help="restrict retrieval to a metadata category")
     args = ap.parse_args()
 
-    app = build()
     flt = {"category": args.category} if args.category else None
+    result = build().invoke(initial_state(args.question, flt))
 
-    state = {
-        "question": args.question,
-        "original_question": args.question,
-        "documents": [],
-        "generation": "",
-        "web_search": "No",
-        "retries": 0,
-        "metadata_filter": flt,
-    }
-
-    result = app.invoke(state)
-
-    print("\n" + "=" * 60)
-    print("ANSWER")
-    print("=" * 60)
+    print("\n" + "=" * 60 + "\nANSWER\n" + "=" * 60)
     print(result["generation"])
-    print("\nSOURCES")
+    print("\nSOURCES (cross-encoder relevance)")
     seen = set()
     for d in result["documents"]:
         src = d.metadata.get("source", "?")
-        if src in seen:
-            continue
-        seen.add(src)
-        print(f"  - {src} [{d.metadata.get('category', '?')}]")
+        if src not in seen:
+            seen.add(src)
+            print(f"  - {src} [{d.metadata.get('category', '?')}] score={d.metadata.get('relevance', '-')}")
+    path = " -> ".join(t["node"] for t in result["trace"])
+    total = sum(t["ms"] for t in result["trace"])
+    print(f"\nPATH  {path}\nTOTAL {total} ms")
 
 
 if __name__ == "__main__":

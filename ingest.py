@@ -1,67 +1,69 @@
 """Ingest .txt/.md files into Chroma with metadata for later filtering.
 
-Folder layout drives metadata: files under sample_docs/<category>/ get
-metadata {"category": "<category>"}. Files directly in the root get "general".
+The first sub-folder under the root becomes the category:
+    sample_docs/robotics/go1_walk.md  -> {"category": "robotics"}
+    sample_docs/general.md            -> {"category": "general"}
+
+Re-running is safe: every chunk gets a deterministic id (hash of its source
+path + text), and Chroma upserts by id, so unchanged chunks are not duplicated.
 
 Usage:
     python ingest.py                     # ingests ./sample_docs
-    python ingest.py --folder ./my_docs
+    python ingest.py --folder ./my_docs --reset
 """
 import argparse
 import glob
+import hashlib
 import os
 
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from vectorstore import get_vectorstore
+from vectorstore import get_vectorstore, reset_collection
 
 
 def load_files(folder: str):
+    root = os.path.normpath(folder)                  # "docs/" and "docs" behave the same
     docs = []
-    pattern = os.path.join(folder, "**", "*")
-    for path in glob.glob(pattern, recursive=True):
-        if os.path.isdir(path):
+    for path in sorted(glob.glob(os.path.join(root, "**", "*"), recursive=True)):
+        if os.path.isdir(path) or not path.lower().endswith((".txt", ".md")):
             continue
-        if not path.lower().endswith((".txt", ".md")):
-            continue
-        with open(path, "r", encoding="utf-8") as f:
-            text = f.read()
-        parent = os.path.basename(os.path.dirname(path))
-        category = parent if parent and parent != os.path.basename(folder) else "general"
-        docs.append(
-            Document(
-                page_content=text,
-                metadata={"source": os.path.basename(path), "category": category},
-            )
-        )
+        rel = os.path.relpath(path, root)
+        parts = rel.split(os.sep)
+        category = parts[0] if len(parts) > 1 else "general"
+        with open(path, encoding="utf-8") as f:
+            docs.append(Document(page_content=f.read(),
+                                 metadata={"source": rel, "category": category}))
     return docs
 
 
-def main():
+def chunk_id(doc: Document) -> str:
+    return hashlib.sha1(f"{doc.metadata['source']}\n{doc.page_content}".encode()).hexdigest()
+
+
+def ingest(folder: str, chunk_size: int = 800, chunk_overlap: int = 120, reset: bool = False):
+    raw = load_files(folder)
+    if not raw:
+        print(f"No .txt/.md files found under {folder}")
+        return []
+    splitter = RecursiveCharacterTextSplitter(chunk_size=chunk_size, chunk_overlap=chunk_overlap)
+    chunks = splitter.split_documents(raw)
+    ids = [chunk_id(c) for c in chunks]
+    for i, c in zip(ids, chunks):
+        c.metadata["chunk_id"] = i[:12]
+    if reset:
+        reset_collection()
+    get_vectorstore().add_documents(chunks, ids=ids)   # upsert by id
+    print(f"Ingested {len(chunks)} chunks from {len(raw)} files "
+          f"(categories: {sorted({c.metadata['category'] for c in chunks})}).")
+    return chunks
+
+
+if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--folder", default="./sample_docs")
     ap.add_argument("--chunk-size", type=int, default=800)
     ap.add_argument("--chunk-overlap", type=int, default=120)
-    args = ap.parse_args()
-
-    raw = load_files(args.folder)
-    if not raw:
-        print(f"No .txt/.md files found under {args.folder}")
-        return
-
-    splitter = RecursiveCharacterTextSplitter(
-        chunk_size=args.chunk_size, chunk_overlap=args.chunk_overlap
-    )
-    chunks = splitter.split_documents(raw)
-    for i, c in enumerate(chunks):
-        c.metadata["chunk_id"] = i
-
-    vs = get_vectorstore()
-    vs.add_documents(chunks)
-    print(f"Ingested {len(chunks)} chunks from {len(raw)} files into Chroma "
-          f"(categories: {sorted({c.metadata['category'] for c in chunks})}).")
-
-
-if __name__ == "__main__":
-    main()
+    ap.add_argument("--reset", action="store_true", help="delete the collection first")
+    a = ap.parse_args()
+    ingest(a.folder, a.chunk_size, a.chunk_overlap, a.reset)
