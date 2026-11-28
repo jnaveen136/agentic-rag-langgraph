@@ -1,0 +1,152 @@
+{
+  "retrieval": {
+    "vector": {
+      "hit@1": 0.944,
+      "hit@3": 1.0,
+      "MRR": 0.972,
+      "median_ms": 9.2
+    },
+    "vector+filter": {
+      "hit@1": 0.944,
+      "hit@3": 1.0,
+      "MRR": 0.972,
+      "median_ms": 10.5
+    },
+    "vector+rerank": {
+      "hit@1": 1.0,
+      "hit@3": 1.0,
+      "MRR": 1.0,
+      "median_ms": 245.1
+    },
+    "filter+rerank": {
+      "hit@1": 1.0,
+      "hit@3": 1.0,
+      "MRR": 1.0,
+      "median_ms": 71.0
+    }
+  },
+  "questions": 18,
+  "top_k": 5,
+  "graph": [
+    {
+      "question": "How is trunk height initialized before the robot starts walking?",
+      "path": [
+        "translate_query",
+        "retrieve",
+        "grade_documents",
+        "generate",
+        "check_answer"
+      ],
+      "web_search": false,
+      "verdict": "useful",
+      "cited_expected": true,
+      "seconds": 4.1,
+      "answer": "Trunk height is initialized to a nominal standing height before stepping begins. The model is settled for a few hundred simulation steps to ensure the feet make solid ground contact before the gait pa"
+    },
+    {
+      "question": "What algorithm trains the walking policy?",
+      "path": [
+        "translate_query",
+        "retrieve",
+        "grade_documents",
+        "generate",
+        "check_answer"
+      ],
+      "web_search": false,
+      "verdict": "useful",
+      "cited_expected": true,
+      "seconds": 2.2,
+      "answer": "The algorithm that trains the walking policy is Proximal Policy Optimization (PPO)."
+    },
+    {
+      "question": "How many days of annual leave do employees get?",
+      "path": [
+        "translate_query",
+        "retrieve",
+        "grade_documents",
+        "generate",
+        "check_answer"
+      ],
+      "web_search": false,
+      "verdict": "useful",
+      "cited_expected": true,
+      "seconds": 2.3,
+      "answer": "Employees receive 24 days of paid annual leave per calendar year."
+    },
+    {
+      "question": "What is the daily meal allowance abroad?",
+      "path": [
+        "translate_query",
+        "retrieve",
+        "grade_documents",
+        "generate",
+        "check_answer"
+      ],
+      "web_search": false,
+      "verdict": "useful",
+      "cited_expected": true,
+      "seconds": 2.0,
+      "answer": "The daily meal allowance abroad is USD 60."
+    },
+    {
+      "question": "Is the home internet bill reimbursed?",
+      "path": [
+        "translate_query",
+        "retrieve",
+        "grade_documents",
+        "generate",
+        "check_answer"
+      ],
+      "web_search": false,
+      "verdict": "useful",
+      "cited_expected": true,
+      "seconds": 3.7,
+      "answer": "Yes, the home internet bill is reimbursed up to INR 2,000 per month."
+    },
+    {
+      "question": "Why do chunks overlap when splitting documents?",
+      "path": [
+        "translate_query",
+        "retrieve",
+        "grade_documents",
+        "generate",
+        "check_answer"
+      ],
+      "web_search": false,
+      "verdict": "useful",
+      "cited_expected": true,
+      "seconds": 6.0,
+      "answer": "Chunks overlap when splitting documents to maintain context and prevent loss of information. The overlap of 10-20% ensures that facts that span across chunk boundaries are not lost. This overlap is de"
+    },
+    {
+      "question": "Who won the most recent FIFA World Cup?",
+      "path": [
+        "translate_query",
+        "retrieve",
+        "grade_documents",
+        "web_search",
+        "generate"
+      ],
+      "web_search": true,
+      "verdict": "no_context",
+      "cited_expected": false,
+      "seconds": 1.7,
+      "answer": "I couldn't find information about this in the knowledge base or the web search results, so I won't guess."
+    },
+    {
+      "question": "What is the capital of Australia?",
+      "path": [
+        "translate_query",
+        "retrieve",
+        "grade_documents",
+        "web_search",
+        "generate"
+      ],
+      "web_search": true,
+      "verdict": "no_context",
+      "cited_expected": false,
+      "seconds": 6.2,
+      "answer": "I couldn't find information about this in the knowledge base or the web search results, so I won't guess."
+    }
+  ]
+}
